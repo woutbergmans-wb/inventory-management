@@ -20,8 +20,8 @@
           <div class="trend-items">
             <div v-for="item in getForecastsByTrend('increasing').slice(0, 5)" :key="item.id" class="trend-item">
               <span class="item-name">{{ item.item_name }}</span>
-              <!-- getChangePercent already prefixes positive values with "+" -->
-              <span class="item-change">{{ getChangePercent(item) }}%</span>
+              <!-- getChangePercent returns the full label, including sign and "%" -->
+              <span class="item-change">{{ getChangePercent(item) }}</span>
             </div>
             <div v-if="getForecastsByTrend('increasing').length > 5" class="more-items">
               +{{ getForecastsByTrend('increasing').length - 5 }} {{ t('demand.more') }}
@@ -40,7 +40,7 @@
           <div class="trend-items">
             <div v-for="item in getForecastsByTrend('stable').slice(0, 5)" :key="item.id" class="trend-item">
               <span class="item-name">{{ item.item_name }}</span>
-              <span class="item-change neutral">{{ getChangePercent(item) }}%</span>
+              <span class="item-change neutral">{{ getChangePercent(item) }}</span>
             </div>
             <div v-if="getForecastsByTrend('stable').length > 5" class="more-items">
               +{{ getForecastsByTrend('stable').length - 5 }} {{ t('demand.more') }}
@@ -59,7 +59,7 @@
           <div class="trend-items">
             <div v-for="item in getForecastsByTrend('decreasing').slice(0, 5)" :key="item.id" class="trend-item">
               <span class="item-name">{{ item.item_name }}</span>
-              <span class="item-change">{{ getChangePercent(item) }}%</span>
+              <span class="item-change">{{ getChangePercent(item) }}</span>
             </div>
             <div v-if="getForecastsByTrend('decreasing').length > 5" class="more-items">
               +{{ getForecastsByTrend('decreasing').length - 5 }} {{ t('demand.more') }}
@@ -93,7 +93,7 @@
                 <td><strong>{{ forecast.forecasted_demand }}</strong></td>
                 <td>
                   <span :style="{ color: getChangeColor(forecast) }">
-                    {{ getChangePercent(forecast) }}%
+                    {{ getChangePercent(forecast) }}
                   </span>
                 </td>
                 <td>
@@ -172,12 +172,18 @@ export default {
     }
 
     const getChangePercent = (forecast) => {
-      const change = ((forecast.forecasted_demand - forecast.current_demand) / forecast.current_demand * 100).toFixed(1)
-      return change > 0 ? `+${change}` : change
+      // No baseline demand means the percentage is undefined (would render "Infinity%")
+      if (!forecast.current_demand) return 'N/A'
+      const change = (forecast.forecasted_demand - forecast.current_demand) / forecast.current_demand * 100
+      const rounded = change.toFixed(1)
+      // Avoid showing "-0.0%" for tiny negative changes
+      if (Number(rounded) === 0) return '0.0%'
+      return change > 0 ? `+${rounded}%` : `${rounded}%`
     }
 
     const getChangeColor = (forecast) => {
       const change = forecast.forecasted_demand - forecast.current_demand
+      if (!forecast.current_demand) return '#3b82f6' // No baseline: treat as stable
       const changePercent = Math.abs((change / forecast.current_demand) * 100)
 
       // If change is within ±2%, consider it stable and show blue

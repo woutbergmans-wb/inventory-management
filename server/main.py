@@ -1,8 +1,9 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from typing import List, Optional
+from typing import List, Optional, Literal
 from datetime import date
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+import re
 from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders
 
 app = FastAPI(title="Factory Inventory Management System")
@@ -118,8 +119,10 @@ class PurchaseOrder(BaseModel):
 class CreatePurchaseOrderRequest(BaseModel):
     backlog_item_id: str
     supplier_name: str
-    quantity: int
-    unit_cost: float
+    # gt=0 rejects zero/negative values; allow_inf_nan=False rejects NaN/Infinity,
+    # which would otherwise slip past a "<= 0" check and crash JSON serialization
+    quantity: int = Field(gt=0)
+    unit_cost: float = Field(gt=0, allow_inf_nan=False)
     expected_delivery_date: str
     notes: Optional[str] = None
 
@@ -132,8 +135,19 @@ class Task(BaseModel):
 
 class CreateTaskRequest(BaseModel):
     title: str
-    priority: str = "medium"
+    priority: Literal["low", "medium", "high"] = "medium"
     dueDate: str
+
+def is_iso_date(value: str) -> bool:
+    """True only for a real calendar date in strict YYYY-MM-DD form.
+    date.fromisoformat alone also accepts compact forms like 20260101 on Python 3.11+."""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return False
+    try:
+        date.fromisoformat(value)
+        return True
+    except ValueError:
+        return False
 
 # In-memory task store (resets on server restart, like the rest of the mock data).
 # IDs are prefixed strings so they never collide with the numeric IDs of the
@@ -210,13 +224,7 @@ def create_purchase_order(request: CreatePurchaseOrderRequest):
         raise HTTPException(status_code=400, detail="A purchase order already exists for this backlog item")
     if not request.supplier_name.strip():
         raise HTTPException(status_code=400, detail="Supplier name is required")
-    if request.quantity <= 0:
-        raise HTTPException(status_code=400, detail="Quantity must be greater than 0")
-    if request.unit_cost <= 0:
-        raise HTTPException(status_code=400, detail="Unit cost must be greater than 0")
-    try:
-        date.fromisoformat(request.expected_delivery_date)
-    except ValueError:
+    if not is_iso_date(request.expected_delivery_date):
         raise HTTPException(status_code=400, detail="Expected delivery date must be a valid YYYY-MM-DD date")
 
     po = {
@@ -248,6 +256,8 @@ def create_task(request: CreateTaskRequest):
     global _task_counter
     if not request.title.strip():
         raise HTTPException(status_code=400, detail="Title is required")
+    if not is_iso_date(request.dueDate):
+        raise HTTPException(status_code=400, detail="Due date must be a valid YYYY-MM-DD date")
     _task_counter += 1
     task = {
         "id": f"task-{_task_counter}",
